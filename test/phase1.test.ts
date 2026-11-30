@@ -250,6 +250,103 @@ test("HTTPS uses native fetch with timeout and propagates transport errors", asy
   );
 });
 
+test("ignored headers are dropped before duplicate parameter checks", () => {
+  const spec = (parameters: unknown[]) =>
+    parseSpec(
+      JSON.stringify({
+        openapi: "3.0.3",
+        info: { title: "demo", version: "1" },
+        paths: {
+          "/task-planning/point": {
+            post: {
+              operationId: "planPoint_1",
+              parameters,
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      }),
+    );
+  const duplicated = spec([
+    {
+      name: "Time-Zone",
+      in: "header",
+      description: "任务引擎时区，默认 UTC",
+      schema: { type: "string" },
+    },
+    { name: "Accept-Language", in: "header", schema: { type: "string" } },
+    {
+      name: "Time-Zone",
+      in: "header",
+      description: "全局时区切换，默认 UTC",
+      schema: {
+        type: "string",
+        enum: ["Asia/Shanghai", "America/Los_Angeles"],
+      },
+    },
+  ]);
+  const document = normalizeSpec(duplicated, {
+    ignoredHeaders: ["time-zone"],
+  });
+  assert.deepEqual(
+    document.operations[0]?.headerParams.map((header) => header.name),
+    ["Accept-Language"],
+  );
+  const warnings = document.diagnostics.filter(
+    (diagnostic) => diagnostic.code === "DUPLICATE_IGNORED_HEADER",
+  );
+  assert.deepEqual(warnings, [
+    {
+      severity: "warning",
+      code: "DUPLICATE_IGNORED_HEADER",
+      message: 'Ignored header "Time-Zone" is declared more than once',
+      location: "POST /task-planning/point.parameters",
+    },
+  ]);
+  assert.deepEqual(
+    diagnose(document).diagnostics.filter(
+      (diagnostic) => diagnostic.code === "DUPLICATE_IGNORED_HEADER",
+    ),
+    warnings,
+  );
+  assert.throws(
+    () => normalizeSpec(duplicated),
+    /INVALID_OPENAPI: duplicate parameter \["header","Time-Zone"\] at POST \/task-planning\/point\.parameters/,
+  );
+  assert.throws(
+    () => normalizeSpec(duplicated, { ignoredHeaders: ["Authorization"] }),
+    /duplicate parameter \["header","Time-Zone"\]/,
+  );
+  const once = normalizeSpec(
+    spec([
+      { name: "Time-Zone", in: "header", schema: { type: "string" } },
+      { name: "Accept-Language", in: "header", schema: { type: "string" } },
+    ]),
+    { ignoredHeaders: ["Time-Zone"] },
+  );
+  assert.deepEqual(
+    once.operations[0]?.headerParams.map((header) => header.name),
+    ["Accept-Language"],
+  );
+  assert.equal(
+    once.diagnostics.some(
+      (diagnostic) => diagnostic.code === "DUPLICATE_IGNORED_HEADER",
+    ),
+    false,
+  );
+  assert.throws(
+    () =>
+      normalizeSpec(spec([{ name: "Time-Zone", in: "header" }]), {
+        ignoredHeaders: ["Time-Zone"],
+      }),
+    /parameter Time-Zone must have exactly one of schema\/content/,
+  );
+  assert.throws(
+    () => normalizeSpec(duplicated, { ignoredHeaders: "Time-Zone" as never }),
+    /INVALID_CONFIG: ignoredHeaders must be string\[\]/,
+  );
+});
+
 test("CLI reports deterministic JSON twice, handles usage and fatal errors", async () => {
   const run = promisify(execFile);
   const args = ["--import", "tsx", "src/cli/index.ts", "diagnose", fixture];

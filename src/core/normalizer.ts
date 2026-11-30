@@ -37,7 +37,19 @@ const optionalBoolean = (
   return value;
 };
 
-export const normalizeSpec = (raw: ObjectValue): NormalizedDocument => {
+export const normalizeSpec = (
+  raw: ObjectValue,
+  options?: { ignoredHeaders?: string[] },
+): NormalizedDocument => {
+  if (
+    options?.ignoredHeaders !== undefined &&
+    (!Array.isArray(options.ignoredHeaders) ||
+      options.ignoredHeaders.some((name) => typeof name !== "string"))
+  )
+    throw new Error("INVALID_CONFIG: ignoredHeaders must be string[]");
+  const ignored = new Set(
+    (options?.ignoredHeaders ?? []).map((header) => header.toLowerCase()),
+  );
   const version = detectVersion(raw);
   const info = object(raw.info, "info");
   string(info.title, "info.title");
@@ -208,8 +220,10 @@ export const normalizeSpec = (raw: ObjectValue): NormalizedDocument => {
     if (!Array.isArray(value))
       throw new Error(`INVALID_OPENAPI: ${location} must be an array`);
     const keys = new Set<string>();
-    return value.map((value) => {
-      const node = resolve(value, location);
+    const ignoredCounts = new Map<string, { name: string; count: number }>();
+    const parsed: NormalizedParameter[] = [];
+    for (const entry of value) {
+      const node = resolve(entry, location);
       const name = string(node.name, `${location}.name`);
       const position = string(node.in, `${location}.in`);
       if (!["path", "query", "header", "cookie"].includes(position))
@@ -224,30 +238,59 @@ export const normalizeSpec = (raw: ObjectValue): NormalizedDocument => {
         throw new Error(
           `INVALID_OPENAPI: path parameter ${name} must be required`,
         );
+      // Shape checks still run for ignored headers so a missing schema fails
+      // before the header is dropped.
+      const read = (): NormalizedParameter => {
+        if ((node.schema === undefined) === (node.content === undefined))
+          throw new Error(
+            `INVALID_OPENAPI: parameter ${name} must have exactly one of schema/content`,
+          );
+        return {
+          name,
+          description: optionalText(
+            node.description,
+            `${location}.description`,
+          ),
+          deprecated: optionalBoolean(
+            node.deprecated,
+            `${location}.deprecated`,
+          ),
+          in: position as NormalizedParameter["in"],
+          required: node.required === true,
+          schema:
+            node.schema === undefined
+              ? undefined
+              : schema(node.schema, `${location}.${name}`),
+          content: content(node.content, `${location}.content`),
+          raw: node,
+        };
+      };
+      if (position === "header" && ignored.has(name.toLowerCase())) {
+        read();
+        const id = name.toLowerCase();
+        const seen = ignoredCounts.get(id);
+        if (seen) seen.count += 1;
+        else ignoredCounts.set(id, { name, count: 1 });
+        continue;
+      }
       const key = JSON.stringify([position, name]);
       if (keys.has(key))
         throw new Error(
           `INVALID_OPENAPI: duplicate parameter ${key} at ${location}`,
         );
       keys.add(key);
-      if ((node.schema === undefined) === (node.content === undefined))
-        throw new Error(
-          `INVALID_OPENAPI: parameter ${name} must have exactly one of schema/content`,
-        );
-      return {
-        name,
-        description: optionalText(node.description, `${location}.description`),
-        deprecated: optionalBoolean(node.deprecated, `${location}.deprecated`),
-        in: position as NormalizedParameter["in"],
-        required: node.required === true,
-        schema:
-          node.schema === undefined
-            ? undefined
-            : schema(node.schema, `${location}.${name}`),
-        content: content(node.content, `${location}.content`),
-        raw: node,
-      };
-    });
+      parsed.push(read());
+    }
+    for (const { name, count } of ignoredCounts.values()) {
+      if (count < 2) continue;
+      result.diagnostics.push({
+        severity: "warning",
+        code: "DUPLICATE_IGNORED_HEADER",
+        message: `Ignored header "${name}" is declared more than once`,
+        location,
+      });
+    }
+    return parsed;
   };
   const components =
     raw.components === undefined ? {} : object(raw.components, "components");

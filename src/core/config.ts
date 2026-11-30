@@ -117,8 +117,10 @@ export type GeneratorConfig = {
   };
   /**
    * 不生成为 API 参数的 header 名，大小写不敏感；默认 []，常用于 Authorization。
+   * 同一份名单要传给 normalizeSpec：重复的忽略 header 在读入时丢弃，并报告非阻断 DUPLICATE_IGNORED_HEADER。只传给 generate 时，这类重复仍然 fatal。
    *
    * Header names omitted from API parameters, case-insensitive; default [], commonly Authorization.
+   * Pass the same list to normalizeSpec. Duplicate ignored headers are dropped while reading and reported as non-blocking DUPLICATE_IGNORED_HEADER. Passing the list only to generate still rejects those duplicates.
    *
    * @example Authorization 由客户端拦截器统一注入 / Inject auth via client interceptors
    * ```ts

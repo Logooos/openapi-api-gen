@@ -191,14 +191,19 @@ import {
   parseSpec,
   defineConfig,
 } from "openapi-api-gen";
+const config = defineConfig({
+  ignoredHeaders: ["Authorization"],
+});
 const result = await generate(
-  normalizeSpec(parseSpec(sourceText)),
-  defineConfig({
-    ignoredHeaders: ["Authorization"],
+  normalizeSpec(parseSpec(sourceText), {
+    ignoredHeaders: config.ignoredHeaders,
   }),
+  config,
 );
 // result.files: { path, content }[]；Core 无磁盘写入、配置加载或网络访问。
 ```
+
+同一份 `ignoredHeaders` 要传给 `normalizeSpec`。只传给 `generate` 时，重复的忽略 header 仍会在读入阶段 fatal。读入时会丢掉这些 header；同一份参数列表里的重复项报告非阻断 `DUPLICATE_IGNORED_HEADER`。
 
 Core 默认固定 Prettier 格式。可选第三参数 `(path, source) => Promise<string>` 提供目标项目格式化器；CLI 用同一个 Core 加载项目 Prettier，因此相同输入、配置和格式化上下文逐字节一致。
 

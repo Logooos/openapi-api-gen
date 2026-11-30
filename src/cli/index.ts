@@ -106,6 +106,7 @@ try {
     if (!config.input) throw new Error(help);
     const doc = normalizeSpec(
       parseSpec(await loadSource(config.input, config.source?.headers)),
+      { ignoredHeaders: config.ignoredHeaders },
     );
     if (command === "diagnose") {
       const report = diagnose(doc);

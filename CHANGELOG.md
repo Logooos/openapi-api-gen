@@ -14,6 +14,10 @@ Versions 0.5.1 and later are public npm releases. Earlier versions record reposi
 - Add explicit patch/minor/major release-it commands and a tag-triggered GitHub Actions workflow for validation, npm Trusted Publishing and GitHub Releases.
 - Gate releases on local pack validation, strict tag/version matching, npm >=11.5.1, explicit provenance and bounded post-publish registry verification.
 
+## 0.5.6
+
+- Drop `ignoredHeaders` while reading a document. Duplicate ignored headers emit non-blocking `DUPLICATE_IGNORED_HEADER` and generation continues; every other duplicate parameter stays fatal. Pass the same list to `normalizeSpec`.
+
 ## 0.5.2
 
 - Update README for the public npm release and generated-layer integration guidance.
